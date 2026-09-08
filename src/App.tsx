@@ -1115,14 +1115,18 @@ function AICoachView({ athleteProfile, ftpHistory, weeklyLoad }: AICoachProps) {
   const [loading, setLoading] = useState(false);
   const [goal, setGoal] = useState<'base' | 'vo2' | 'threshold'>('threshold');
   const [duration, setDuration] = useState<14 | 21>(14);
+  const [customApiKey, setCustomApiKey] = useState<string>(() => localStorage.getItem('gemini_api_key') || '');
 
   const handleGenerateCoachInsights = async () => {
     setLoading(true);
     setResponse(null);
     try {
-      const apiKey = process.env.GEMINI_API_KEY || "";
+      const apiKey = customApiKey.trim() || process.env.GEMINI_API_KEY || "";
       if (!apiKey) {
-        throw new Error("Missing GEMINI_API_KEY. Configure it under local environments.");
+        throw new Error("Missing Gemini API Key. Please provide a key in the field above or set GEMINI_API_KEY in .env.local for development.");
+      }
+      if (customApiKey.trim()) {
+        localStorage.setItem('gemini_api_key', customApiKey.trim());
       }
       
       const ai = new GoogleGenAI({ apiKey });
@@ -1196,6 +1200,18 @@ function AICoachView({ athleteProfile, ftpHistory, weeklyLoad }: AICoachProps) {
               <option value="21">21-Day Block</option>
             </select>
           </div>
+          {!process.env.GEMINI_API_KEY && (
+            <div className="form-group">
+              <label className="form-label">Gemini API Key (Optional)</label>
+              <input 
+                type="password" 
+                className="form-input" 
+                placeholder="Enter Gemini API Key..." 
+                value={customApiKey} 
+                onChange={(e) => setCustomApiKey(e.target.value)} 
+              />
+            </div>
+          )}
         </div>
 
         <button 
