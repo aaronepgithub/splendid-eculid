@@ -5,7 +5,8 @@ import {
   ChainUsage,
   BikeUsage,
   ActivitiesResponse,
-  ActivityDetails
+  ActivityDetails,
+  Activity
 } from '../types';
 
 const BASE_URL = (
@@ -48,6 +49,36 @@ export const fitnessApi = {
     const response = await fetch(`${BASE_URL}/activities?page=${page}&per_page=${perPage}`);
     if (!response.ok) throw new Error('Failed to fetch activities');
     return response.json();
+  },
+
+  getAllActivitiesSince: async (monthsBack = 6): Promise<{ activities: Activity[]; initialResponse: ActivitiesResponse }> => {
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - monthsBack);
+
+    let page = 1;
+    const allActivities: Activity[] = [];
+    let initialResponse: ActivitiesResponse | null = null;
+
+    while (page <= 25) {
+      const res = await fitnessApi.getActivities(page, 25);
+      if (!initialResponse) {
+        initialResponse = res;
+      }
+      const acts = res.activities || [];
+      if (acts.length === 0) break;
+      allActivities.push(...acts);
+
+      const oldestInBatch = new Date(acts[acts.length - 1].start_date_local);
+      if (oldestInBatch < cutoff || page >= (res.total_pages || 1)) {
+        break;
+      }
+      page++;
+    }
+
+    return {
+      activities: allActivities,
+      initialResponse: initialResponse || { page: 1, per_page: 25, total_activities: 0, total_pages: 1, activities: [] }
+    };
   },
 
   getActivityDetails: async (activityId: string | number): Promise<ActivityDetails> => {

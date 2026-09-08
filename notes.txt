@@ -1,3 +1,7 @@
 Notes:
 this will auto deploy on push
  - another push
+
+
+ Local:  npm run dev
+ 

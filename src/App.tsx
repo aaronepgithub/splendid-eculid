@@ -7,9 +7,7 @@ import {
   History, 
   Zap, 
   Heart, 
-  Clock, 
   Trophy, 
-  AlertTriangle, 
   Menu, 
   X, 
   ChevronRight,
@@ -17,7 +15,7 @@ import {
   Dumbbell,
   Scale
 } from 'lucide-react';
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import { fitnessApi } from './services/fitnessService';
 import { 
   Activity, 
@@ -83,13 +81,12 @@ export default function App() {
     const fetchAllData = async () => {
       setLoading(true);
       try {
-        // Fetch a large chunk of activities (e.g. 150) to compute fitness levels and trends
-        const response = await fitnessApi.getActivities(1, 150);
-        const acts = response.activities || [];
+        // Fetch activities across the past 6+ months for comprehensive history and trend analysis
+        const { activities: acts, initialResponse } = await fitnessApi.getAllActivitiesSince(6);
         setActivities(acts);
         
         // Setup initial response for list pagination
-        setActivitiesResponse(response);
+        setActivitiesResponse(initialResponse);
         
         // Calculate core metrics
         const ftpHist = calculateFtpHistory(acts);
@@ -159,9 +156,9 @@ export default function App() {
         // Refresh details
         const details = await fitnessApi.getActivityDetails(activityId);
         setActivityDetails(details);
-        // Refresh all activities
-        const response = await fitnessApi.getActivities(1, 150);
-        setActivities(response.activities || []);
+        // Refresh activities covering past 6 months
+        const { activities: acts } = await fitnessApi.getAllActivitiesSince(6);
+        setActivities(acts);
       } else {
         alert(result.message || "Failed to trigger gear detection. Please ensure the FIT file is available in your synced storage.");
       }
@@ -180,9 +177,8 @@ export default function App() {
       const res = await fitnessApi.syncStrava({ is_webhook: false });
       if (res?.success) {
         setSyncResult(res.summary || 'Synchronization successful');
-        // Reload all data
-        const response = await fitnessApi.getActivities(1, 150);
-        const acts = response.activities || [];
+        // Reload all data covering past 6 months
+        const { activities: acts } = await fitnessApi.getAllActivitiesSince(6);
         setActivities(acts);
         const ftpHist = calculateFtpHistory(acts);
         setFtpHistory(ftpHist);
@@ -218,7 +214,7 @@ export default function App() {
           <div className="sidebar-logo-icon">
             <ActivityIcon size={20} />
           </div>
-          <span className="sidebar-logo-text" style={{ textFillColor: 'initial', webkitTextFillColor: 'initial', color: 'white' }}>VeloPulse</span>
+          <span className="sidebar-logo-text" style={{ color: 'white' }}>VeloPulse</span>
         </div>
         <button className="btn-icon" onClick={() => setIsMobileMenuOpen(true)}>
           <Menu size={24} />
@@ -448,8 +444,8 @@ function DashboardView({
   const currentFtp = athleteProfile?.estimatedFtp || 220;
   const wattsPerKg = (currentFtp / athleteWeight).toFixed(2);
   
-  // Format FTP History for Recharts
-  const formattedFtpChart = ftpHistory.map(item => ({
+  // Format FTP History for Recharts (Show past 6 months)
+  const formattedFtpChart = ftpHistory.slice(-6).map(item => ({
     ...item,
     month: item.month.split('-').reverse().join('/')
   }));
@@ -715,7 +711,7 @@ interface PowerProfileProps {
 function PowerProfileView({ activities, athleteProfile, athleteWeight }: PowerProfileProps) {
   // Compute chronological progression of peak durations
   // Group by month and find peak values
-  const [powerHist, setPowerHist] = useState<{ month: string; peak5s: number; peak30s: number; peak5m: number; peak20m: number }[]>([]);
+  const [powerHist, setPowerHist] = useState<{ month: string; peak5s: number | null; peak30s: number | null; peak5m: number | null; peak20m: number | null }[]>([]);
 
   useEffect(() => {
     const powerByMonth: Record<string, { p5s: number[]; p30s: number[]; p5m: number[]; p20m: number[] }> = {};
@@ -738,6 +734,8 @@ function PowerProfileView({ activities, athleteProfile, athleteWeight }: PowerPr
     });
 
     const parsedHistory = Object.entries(powerByMonth)
+      .sort(([monthA], [monthB]) => monthA.localeCompare(monthB))
+      .slice(-6)
       .map(([month, powers]) => {
         let peak5 = powers.p5s.length > 0 ? Math.max(...powers.p5s) : 0;
         let peak30 = powers.p30s.length > 0 ? Math.max(...powers.p30s) : 0;
@@ -760,8 +758,7 @@ function PowerProfileView({ activities, athleteProfile, athleteWeight }: PowerPr
         };
       })
       // filter out months with insufficient data
-      .filter(item => item.peak5s !== null || item.peak5m !== null || item.peak20m !== null)
-      .sort((a, b) => a.month.localeCompare(b.month));
+      .filter(item => item.peak5s !== null || item.peak5m !== null || item.peak20m !== null);
 
     setPowerHist(parsedHistory);
   }, [activities]);
@@ -921,8 +918,8 @@ interface AerobicProps {
 }
 
 function AerobicView({ activities, efHistory }: AerobicProps) {
-  // Format history
-  const formattedEf = efHistory.map(item => ({
+  // Format history (Show past 6 months)
+  const formattedEf = efHistory.slice(-6).map(item => ({
     ...item,
     month: item.month.split('-').reverse().join('/')
   }));
@@ -1132,6 +1129,8 @@ function AICoachView({ athleteProfile, ftpHistory, weeklyLoad }: AICoachProps) {
       const prompt = `
         You are a professional cycling coach analyzing data for an athlete with the following profile:
         - Current FTP: ${athleteProfile?.estimatedFtp} Watts (Peak FTP: ${athleteProfile?.maxFtp} Watts)
+        - 6-Month FTP Progression: ${ftpHistory.map(f => `${f.month}: ${f.ftp}W`).join(', ') || 'N/A'}
+        - Recent Weekly Training Load (TSS): ${weeklyLoad.slice(-4).map(w => `${w.weekStart}: ${w.estimatedTss} TSS`).join(', ') || 'N/A'}
         - Athlete Phenotype: ${athleteProfile?.athletePhenotype}
         - Current Fitness Level: ${athleteProfile?.currentFitnessLevel}
         - Aerobic Efficiency Average: ${athleteProfile?.aerobicEfficiencyAvg} W/bpm
@@ -1243,10 +1242,10 @@ function ActivityDetailsModal({
   activityId, 
   activityDetails, 
   loading, 
-  onClose,
-  detectingGear,
-  onDetectGear,
-  ftp
+  onClose, 
+  detectingGear, 
+  onDetectGear, 
+  ftp 
 }: ModalProps) {
   
   if (loading) {
@@ -1327,7 +1326,7 @@ function ActivityDetailsModal({
             
             <button 
               className="btn btn-secondary" 
-              onClick={() => onDetectGear(activity.id)}
+              onClick={() => onDetectGear(activityId)}
               disabled={detectingGear}
             >
               {detectingGear ? 'Analyzing...' : 'Recalculate Athlete Metrics'}
@@ -1426,7 +1425,6 @@ function ActivityDetailsModal({
                   <tbody>
                     {efforts.map(eff => {
                       const allTimeRank = eff.rankings?.all_time;
-                      const sameGearRank = eff.rankings?.same_gear;
                       return (
                         <tr key={eff.id}>
                           <td style={{ fontWeight: 'bold', color: 'white', padding: '0.75rem 1.25rem' }}>{eff.segment_name}</td>
