@@ -15,7 +15,7 @@ import {
   Dumbbell,
   Scale
 } from 'lucide-react';
-import { GoogleGenAI } from "@google/genai";
+import OpenAI from "openai";
 import { fitnessApi } from './services/fitnessService';
 import { 
   Activity, 
@@ -1115,21 +1115,25 @@ function AICoachView({ athleteProfile, ftpHistory, weeklyLoad }: AICoachProps) {
   const [loading, setLoading] = useState(false);
   const [goal, setGoal] = useState<'base' | 'vo2' | 'threshold'>('threshold');
   const [duration, setDuration] = useState<14 | 21>(14);
-  const [customApiKey, setCustomApiKey] = useState<string>(() => localStorage.getItem('gemini_api_key') || '');
+  const [customApiKey, setCustomApiKey] = useState<string>(() => localStorage.getItem('openrouter_api_key') || '');
 
   const handleGenerateCoachInsights = async () => {
     setLoading(true);
     setResponse(null);
     try {
-      const apiKey = customApiKey.trim() || process.env.GEMINI_API_KEY || "";
+      const apiKey = customApiKey.trim() || process.env.OPENROUTER_API_KEY || "";
       if (!apiKey) {
-        throw new Error("Missing Gemini API Key. Please provide a key in the field above or set GEMINI_API_KEY in .env.local for development.");
+        throw new Error("Missing OpenRouter API Key. Please provide a key in the field above or set OPENROUTER_API_KEY in .env.local for development.");
       }
       if (customApiKey.trim()) {
-        localStorage.setItem('gemini_api_key', customApiKey.trim());
+        localStorage.setItem('openrouter_api_key', customApiKey.trim());
       }
       
-      const ai = new GoogleGenAI({ apiKey });
+      const ai = new OpenAI({
+        apiKey,
+        baseURL: "https://openrouter.ai/api/v1",
+        dangerouslyAllowBrowser: true,
+      });
       const prompt = `
         You are a professional cycling coach analyzing data for an athlete with the following profile:
         - Current FTP: ${athleteProfile?.estimatedFtp} Watts (Peak FTP: ${athleteProfile?.maxFtp} Watts)
@@ -1147,13 +1151,13 @@ function AICoachView({ athleteProfile, ftpHistory, weeklyLoad }: AICoachProps) {
         Include a quick summary paragraph analyzing the athlete's current fitness trends first, then write the daily plan (Day 1 to Day ${duration}) as markdown cards. Focus the training recommendations specifically on their current numbers and stats. Keep it concise, high-impact, and professional.
       `;
 
-      const result = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
-        contents: prompt
+      const result = await ai.chat.completions.create({
+        model: "openrouter/auto",
+        messages: [{ role: "user", content: prompt }],
       });
 
-      if (result.text) {
-        setResponse(result.text);
+      if (result.choices[0]?.message?.content) {
+        setResponse(result.choices[0].message.content);
       } else {
         setResponse("Failed to generate response text. Please check your credentials.");
       }
@@ -1200,16 +1204,17 @@ function AICoachView({ athleteProfile, ftpHistory, weeklyLoad }: AICoachProps) {
               <option value="21">21-Day Block</option>
             </select>
           </div>
-          {!process.env.GEMINI_API_KEY && (
+          {!process.env.OPENROUTER_API_KEY && (
             <div className="form-group">
-              <label className="form-label">Gemini API Key (Optional)</label>
+              <label className="form-label">OpenRouter API Key</label>
               <input 
                 type="password" 
                 className="form-input" 
-                placeholder="Enter Gemini API Key..." 
+                placeholder="Enter OpenRouter API Key..."
                 value={customApiKey} 
                 onChange={(e) => setCustomApiKey(e.target.value)} 
               />
+              <small style={{ color: 'var(--text-muted)' }}>Stored in this browser and used with OpenRouter's automatic model selection.</small>
             </div>
           )}
         </div>
