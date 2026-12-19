@@ -2,11 +2,18 @@ import { Activity, AthleteProfile, WeeklyLoad } from '../types';
 
 /**
  * Estimate Functional Threshold Power (FTP) for a list of activities.
- * Typically 95% of peak 20-min power, or fallback to 95% of average power.
+ * For rides over an hour, uses best 1-hour power if it exceeds 95% of peak 20-min power.
+ * Otherwise uses 95% of peak 20-min power, or falls back to average power.
  */
 export function estimateActivityFtp(activity: Activity): number | null {
-  if (activity.best_20min && activity.best_20min > 0) {
-    return activity.best_20min * 0.95;
+  const from20Min = activity.best_20min && activity.best_20min > 0 ? activity.best_20min * 0.95 : null;
+  const from1h = activity.moving_time > 3600 && activity.best_1h && activity.best_1h > 0 ? activity.best_1h : null;
+
+  if (from1h !== null && (from20Min === null || from1h > from20Min)) {
+    return from1h;
+  }
+  if (from20Min !== null) {
+    return from20Min;
   }
   if (activity.average_watts && activity.average_watts > 100) {
     // If no 20min peak power but average watts is high (like a race),

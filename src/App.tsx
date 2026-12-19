@@ -83,6 +83,17 @@ export default function App() {
       try {
         // Fetch activities across the past 6+ months for comprehensive history and trend analysis
         const { activities: acts, initialResponse } = await fitnessApi.getAllActivitiesSince(6);
+
+        // Enrich the 5 most recent activities with detail power metrics (list endpoint omits best_1h / best_20min)
+        const recentDetails = await Promise.allSettled(
+          acts.slice(0, 5).map(a => fitnessApi.getActivityDetails(a.id))
+        );
+        recentDetails.forEach((result, i) => {
+          if (result.status === 'fulfilled' && result.value?.activity) {
+            acts[i] = { ...acts[i], ...result.value.activity };
+          }
+        });
+
         setActivities(acts);
         
         // Setup initial response for list pagination
